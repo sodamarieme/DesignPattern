@@ -1,6 +1,8 @@
 package com.badwallet.wallet;
 
 import com.badwallet.exception.WalletNotFoundException;
+import com.badwallet.transaction.TransactionDTO;
+import com.badwallet.transaction.TransactionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -8,8 +10,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 @Service
 @RequiredArgsConstructor
@@ -17,6 +22,81 @@ import java.util.stream.Collectors;
 public class WalletService {
 
     private final WalletRepository walletRepository;
+    private final TransactionService transactionService;
+
+    
+    public List<WalletResponseDTO> seedWallets(int numWallets, int eventsPerWallet) {
+        List<WalletResponseDTO> wallets = new ArrayList<>();
+
+        IntStream.rangeClosed(1, numWallets).forEach(i -> {
+            String phoneNumber = String.format("+221770000%03d", i);
+            String code = String.format("WLT-%06d", i);
+
+            if (walletRepository.existsByPhoneNumber(phoneNumber)) {
+                return;
+            }
+
+            WalletDTO walletDTO = WalletDTO.builder()
+                    .phoneNumber(phoneNumber)
+                    .email("wallet" + i + "@badwallet.com")
+                    .code(code)
+                    .initialBalance(BigDecimal.valueOf(10000 + i * 1000))
+                    .currency("XOF")
+                    .build();
+
+            wallets.add(createWallet(walletDTO));
+        });
+
+        return wallets;
+    }
+
+    
+    public WalletResponseDTO processPayment(String phoneNumber, BigDecimal amount, String serviceName) {
+        WalletResponseDTO wallet = withdraw(phoneNumber, amount);
+        Wallet updatedWallet = walletRepository.findByPhoneNumber(phoneNumber)
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found with phone number: " + phoneNumber));
+
+        TransactionDTO transactionDTO = TransactionDTO.builder()
+                .walletId(updatedWallet.getId())
+                .amount(amount)
+                .type("PAYMENT")
+                .phoneNumber(phoneNumber)
+                .description("Payment to service: " + serviceName)
+                .build();
+
+        transactionService.createTransaction(transactionDTO);
+        return wallet;
+    }
+
+    
+    public WalletResponseDTO payFactures(String phoneNumber, List<String> factureReferences) {
+        BigDecimal amount = BigDecimal.valueOf(0);
+        if (factureReferences == null || factureReferences.isEmpty()) {
+            throw new IllegalArgumentException("At least one facture reference is required");
+        }
+
+        for (String factureReference : factureReferences) {
+            if (factureReference == null || factureReference.isBlank()) {
+                throw new IllegalArgumentException("Facture reference cannot be empty");
+            }
+        }
+
+        BigDecimal billAmount = BigDecimal.valueOf(5000).multiply(BigDecimal.valueOf(factureReferences.size()));
+        WalletResponseDTO wallet = withdraw(phoneNumber, billAmount);
+        Wallet updatedWallet = walletRepository.findByPhoneNumber(phoneNumber)
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found with phone number: " + phoneNumber));
+
+        TransactionDTO transactionDTO = TransactionDTO.builder()
+                .walletId(updatedWallet.getId())
+                .amount(billAmount)
+                .type("PAYMENT")
+                .phoneNumber(phoneNumber)
+                .description("Factures: " + String.join(", ", factureReferences))
+                .build();
+
+        transactionService.createTransaction(transactionDTO);
+        return wallet;
+    }
 
     
     public WalletResponseDTO createWallet(WalletDTO walletDTO) {

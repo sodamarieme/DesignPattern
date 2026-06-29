@@ -1,5 +1,7 @@
 package com.badwallet.wallet;
 
+import com.badwallet.transaction.TransactionResponseDTO;
+import com.badwallet.transaction.TransactionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/wallets")
@@ -18,6 +21,7 @@ import java.math.BigDecimal;
 public class WalletController {
 
     private final WalletService walletService;
+    private final TransactionService transactionService;
 
     
     @PostMapping
@@ -75,5 +79,31 @@ public class WalletController {
     public ResponseEntity<String> transfer(@Valid @RequestBody TransferRequestDto request) {
         walletService.transfer(request.getSenderPhone(), request.getReceiverPhone(), request.getAmount());
         return ResponseEntity.ok("Transfer successful");
+    }
+
+    @PostMapping("/seed")
+    public ResponseEntity<List<WalletResponseDTO>> seedWallets(
+            @RequestParam(name = "numWallets", defaultValue = "5") int numWallets,
+            @RequestParam(name = "eventsPerWallet", defaultValue = "0") int eventsPerWallet) {
+        List<WalletResponseDTO> seededWallets = walletService.seedWallets(numWallets, eventsPerWallet);
+        return ResponseEntity.status(HttpStatus.CREATED).body(seededWallets);
+    }
+
+    @PostMapping("/pay")
+    public ResponseEntity<WalletResponseDTO> pay(@Valid @RequestBody PayRequest request) {
+        WalletResponseDTO wallet = walletService.processPayment(request.getPhoneNumber(), request.getAmount(), request.getServiceName());
+        return ResponseEntity.ok(wallet);
+    }
+
+    @PostMapping("/pay-factures")
+    public ResponseEntity<WalletResponseDTO> payFactures(@Valid @RequestBody PayFacturesRequest request) {
+        WalletResponseDTO wallet = walletService.payFactures(request.getPhoneNumber(), request.getFactureReferences());
+        return ResponseEntity.ok(wallet);
+    }
+
+    @GetMapping("/{phoneNumber}/transactions")
+    public ResponseEntity<List<TransactionResponseDTO>> getTransactionsByPhoneNumber(@PathVariable("phoneNumber") String phoneNumber) {
+        List<TransactionResponseDTO> transactions = transactionService.getTransactionsByPhoneNumber(phoneNumber);
+        return ResponseEntity.ok(transactions);
     }
 }
